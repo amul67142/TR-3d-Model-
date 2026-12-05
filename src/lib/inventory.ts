@@ -16,7 +16,11 @@ export type Unit = {
   corner: boolean;
   rate: number; // ₹ per sq. ft.
   status: UnitStatus;
+  holdUntil?: number | null; // a buyer's hold (status "hold") ends at this time (ms); null for an admin hold
 };
+
+/** How long a unit stays held for a buyer who has started booking it. */
+export const HOLD_MS = 15 * 60 * 1000;
 
 export type CostSheet = {
   basic: number;

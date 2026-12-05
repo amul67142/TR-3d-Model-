@@ -9,6 +9,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import {
   DEFAULT_BOOKING_AMOUNT,
+  HOLD_MS,
   netPayable,
   seedUnits,
   type Booking,
@@ -33,7 +34,7 @@ interface Driver {
 
 const g = globalThis as unknown as { __parktownDriver?: Promise<Driver>; __parktownReady?: Promise<void>; __parktownSchema?: number };
 // Bump when the tables change: a dev server that kept its connection across a hot reload sets them up again.
-const SCHEMA = 4;
+const SCHEMA = 5;
 
 const split = (s: Stmt) => (typeof s === "string" ? { sql: s, args: [] as Value[] } : s);
 
@@ -127,18 +128,22 @@ async function migrate(d: Driver) {
       await d.run(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`);
 
   // Columns added after the first version: add them to an existing database.
-  const added: [string, string][] = [
-    ["phone_verified", "INTEGER DEFAULT 0"],
-    ["rm_id", big],
-    ["rm_name", "TEXT DEFAULT ''"],
-    ["partner_id", big],
-    ["partner_name", "TEXT DEFAULT ''"],
+  const added: [string, string, string][] = [
+    ["bookings", "phone_verified", "INTEGER DEFAULT 0"],
+    ["bookings", "rm_id", big],
+    ["bookings", "rm_name", "TEXT DEFAULT ''"],
+    ["bookings", "partner_id", big],
+    ["bookings", "partner_name", "TEXT DEFAULT ''"],
+    // A buyer's 15-minute hold while they book (see holdUnit). Empty for holds set in the admin panel.
+    ["units", "hold_until", big],
+    ["units", "hold_token", "TEXT"],
   ];
-  if (pg) for (const [col, type] of added) await d.run(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS ${col} ${type}`);
-  else {
-    const have = new Set((await d.all("PRAGMA table_info(bookings)")).map((r) => r.name as string));
-    for (const [col, type] of added) if (!have.has(col)) await d.run(`ALTER TABLE bookings ADD COLUMN ${col} ${type}`);
-  }
+  if (pg) for (const [table, col, type] of added) await d.run(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${col} ${type}`);
+  else
+    for (const table of ["bookings", "units"]) {
+      const have = new Set((await d.all(`PRAGMA table_info(${table})`)).map((r) => r.name as string));
+      for (const [t, col, type] of added) if (t === table && !have.has(col)) await d.run(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+    }
 
   const n = Number((await d.all("SELECT COUNT(*) AS n FROM units"))[0].n);
   if (n === 0) {
@@ -147,7 +152,8 @@ async function migrate(d: Driver) {
     for (let i = 0; i < units.length; i += 50) {
       const part = units.slice(i, i + 50);
       await d.run({
-        sql: `INSERT INTO units VALUES ${part.map(() => "(?,?,?,?,?,?,?,?,?,?,?)").join(",")} ON CONFLICT DO NOTHING`,
+        sql: `INSERT INTO units (id, tower, floor, number, position, type, area, view, corner, rate, status)
+          VALUES ${part.map(() => "(?,?,?,?,?,?,?,?,?,?,?)").join(",")} ON CONFLICT DO NOTHING`,
         args: part.flatMap((u) => [u.id, u.tower, u.floor, u.number, u.position, u.type, u.area, u.view, u.corner ? 1 : 0, u.rate, u.status]),
       });
     }
@@ -184,7 +190,19 @@ async function run(stmt: Stmt): Promise<number> {
 }
 
 const num = (v: Value) => (v == null ? null : Number(v));
-const toUnit = (r: Row): Unit => ({ ...(r as unknown as Unit), corner: Number(r.corner) === 1 });
+const toUnit = (r: Row): Unit => {
+  const { hold_until, hold_token, ...u } = r;
+  void hold_token; // never leaves the server
+  const until = hold_until == null ? null : Number(hold_until);
+  // A buyer's hold that ran out without payment is simply available again (the row is tidied on the next hold).
+  const lapsed = u.status === "hold" && until != null && until < Date.now();
+  return {
+    ...(u as unknown as Unit),
+    corner: Number(u.corner) === 1,
+    status: lapsed ? "available" : (u.status as Unit["status"]),
+    holdUntil: !lapsed && u.status === "hold" ? until : null,
+  };
+};
 const toBooking = (r: Row): Booking => ({
   id: r.id as string,
   unitId: r.unit_id as string,
@@ -242,8 +260,40 @@ export async function getUnit(id: string): Promise<Unit | undefined> {
   return r && toUnit(r);
 }
 
+// The admin's choice replaces any buyer hold (an admin hold has no end time).
 export async function setUnitStatus(id: string, status: UnitStatus) {
-  return (await run({ sql: "UPDATE units SET status = ? WHERE id = ?", args: [status, id] })) > 0;
+  return (await run({ sql: "UPDATE units SET status = ?, hold_until = NULL, hold_token = NULL WHERE id = ?", args: [status, id] })) > 0;
+}
+
+/**
+ * A buyer starting a booking holds the unit for HOLD_MS, so nobody else can start paying for it.
+ * Everyone else sees it "On hold" until the buyer pays (it turns Sold), cancels, or the time runs out
+ * (it is available again). Calling it again with the same token keeps the hold that is already running.
+ */
+export async function holdUnit(id: string, token: string): Promise<{ until?: number; error?: string; busyUntil?: number }> {
+  const now = Date.now();
+  const unit = await one({ sql: "SELECT status, hold_until, hold_token FROM units WHERE upper(id) = upper(?)", args: [id] });
+  if (!unit) return { error: "This unit does not exist." };
+  if (unit.status === "hold" && unit.hold_token === token && Number(unit.hold_until) >= now) return { until: Number(unit.hold_until) };
+  const until = now + HOLD_MS;
+  const claimed = await run({
+    sql: `UPDATE units SET status = 'hold', hold_until = ?, hold_token = ?
+          WHERE upper(id) = upper(?) AND (status = 'available' OR (status = 'hold' AND hold_until IS NOT NULL AND hold_until < ?))`,
+    args: [until, token, id, now],
+  });
+  if (claimed) return { until };
+  const busy = unit.status === "hold" && unit.hold_until != null;
+  return busy
+    ? { error: "Another buyer is booking this unit right now.", busyUntil: Number(unit.hold_until) }
+    : { error: "This unit is no longer available." };
+}
+
+/** The buyer cancelled: their hold ends now. Does nothing if the hold is not theirs any more. */
+export async function releaseHold(id: string, token: string) {
+  await run({
+    sql: "UPDATE units SET status = 'available', hold_until = NULL, hold_token = NULL WHERE upper(id) = upper(?) AND status = 'hold' AND hold_token = ?",
+    args: [id, token],
+  });
 }
 
 export async function getBookingAmount(): Promise<number> {
@@ -258,15 +308,21 @@ export async function setBookingAmount(amount: number) {
 export type BookingInput = Pick<
   Booking,
   "unitId" | "name" | "email" | "phone" | "pan" | "address" | "city" | "coApplicant" | "planId" | "method" | "phoneVerified" | "rmId" | "partnerId"
->;
+> & { holdToken: string };
 
-// Two buyers can never book the same unit: the unit is claimed with one guarded UPDATE
-// (only if still available) before the booking is written, and given back if that fails.
+// Two buyers can never book the same unit: the unit is claimed with one guarded UPDATE before the
+// booking is written, and given back if that fails. It goes through if the unit is held by this buyer,
+// or is free (their hold ran out but nobody else took it). A paid unit is Sold to everyone else.
 // Amounts are computed here, not taken from the browser.
 export async function createBooking(input: BookingInput): Promise<{ booking?: Booking; error?: string }> {
+  const { holdToken, ...details } = input;
   const unit = await getUnit(input.unitId);
-  if (!unit || unit.status !== "available") return { error: "This unit is no longer available." };
-  const claimed = await run({ sql: "UPDATE units SET status = 'booked' WHERE id = ? AND status = 'available'", args: [unit.id] });
+  if (!unit) return { error: "This unit is no longer available." };
+  const claimed = await run({
+    sql: `UPDATE units SET status = 'sold', hold_until = NULL, hold_token = NULL
+          WHERE id = ? AND (status = 'available' OR (status = 'hold' AND hold_until IS NOT NULL AND (hold_token = ? OR hold_until < ?)))`,
+    args: [unit.id, holdToken, Date.now()],
+  });
   if (!claimed) return { error: "This unit is no longer available." };
   try {
     const stamp = Date.now().toString(36).toUpperCase();
@@ -274,7 +330,7 @@ export async function createBooking(input: BookingInput): Promise<{ booking?: Bo
     const rm = input.rmId != null ? await getRm(input.rmId) : undefined;
     const partner = input.partnerId != null ? await getPartner(input.partnerId) : undefined;
     const booking: Booking = {
-      ...input,
+      ...details,
       rmName: rm?.name ?? "",
       partnerName: partner ? [partner.name, partner.firm].filter(Boolean).join(", ") : "",
       unitId: unit.id,
@@ -297,7 +353,7 @@ export async function createBooking(input: BookingInput): Promise<{ booking?: Bo
     });
     return { booking };
   } catch (e) {
-    await run({ sql: "UPDATE units SET status = 'available' WHERE id = ? AND status = 'booked'", args: [unit.id] });
+    await run({ sql: "UPDATE units SET status = 'available' WHERE id = ? AND status = 'sold'", args: [unit.id] });
     throw e;
   }
 }

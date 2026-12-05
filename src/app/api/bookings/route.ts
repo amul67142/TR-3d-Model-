@@ -5,7 +5,7 @@ import { paymentPlans } from "@/lib/inventory";
 const METHODS = ["UPI", "Card", "Net banking"];
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-// Called after the (simulated) payment succeeds: stores who paid and marks the unit booked.
+// Called after the (simulated) payment succeeds: stores who paid and marks the unit sold.
 export async function POST(req: Request) {
   const b = await req.json().catch(() => ({}));
   const input = {
@@ -22,6 +22,7 @@ export async function POST(req: Request) {
     phoneVerified: true,
     rmId: b.rmId ? Number(b.rmId) : null,
     partnerId: b.partnerId ? Number(b.partnerId) : null,
+    holdToken: str(b.holdToken, 64),
   };
   if (
     input.name.length < 3 ||

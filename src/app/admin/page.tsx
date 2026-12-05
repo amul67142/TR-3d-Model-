@@ -250,7 +250,7 @@ function UnitsTab({ units, bookings, reload }: { units: Unit[]; bookings: Bookin
                 ))}
               </select>
             </label>
-            {booking && selected.status === "booked" && (
+            {booking && (selected.status === "booked" || selected.status === "sold") && (
               <p className="mt-3 text-[12px] text-muted">
                 This unit has a paid booking. Making it available puts it back on sale; the booking record stays under Bookings.
               </p>

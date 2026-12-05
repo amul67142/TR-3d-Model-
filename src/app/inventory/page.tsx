@@ -445,17 +445,25 @@ function UnitDetails({ unit, floorUnits, bookingAmount, viewer, onSelect, onClos
             Book this unit <ArrowRight size={16} />
           </Link>
         ) : (
-          <button className="btn w-full" disabled>
-            {
+          <>
+            <button className="btn w-full" disabled>
               {
-                hold: "On hold by another buyer",
-                booked: "Already booked",
-                sold: "Sold out",
-                unavailable: "Not available for booking",
-                available: "",
-              }[unit.status]
-            }
-          </button>
+                {
+                  hold: unit.holdUntil ? "Being booked by another buyer" : "On hold",
+                  booked: "Already booked",
+                  sold: "Sold out",
+                  unavailable: "Not available for booking",
+                  available: "",
+                }[unit.status]
+              }
+            </button>
+            {unit.status === "hold" && unit.holdUntil ? (
+              <p className="mt-2 text-[12px] text-muted text-center">
+                If they do not pay, it goes back on sale at about{" "}
+                {new Date(unit.holdUntil).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}.
+              </p>
+            ) : null}
+          </>
         )}
       </div>
     </>

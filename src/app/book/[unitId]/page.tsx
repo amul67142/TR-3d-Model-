@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, ArrowRight, BadgeCheck, Building2, Check, Clock, CreditCard, Loader2, Lock, Smartphone, TriangleAlert } from "lucide-react";
-import { TOWERS, costSheet, inr, netPayable, paymentPlans, type PaymentPlan, type Unit } from "@/lib/inventory";
+import { HOLD_MS, TOWERS, costSheet, inr, netPayable, paymentPlans, type PaymentPlan, type Unit } from "@/lib/inventory";
 import { useInventory } from "@/lib/useInventory";
 
 type Applicant = {
@@ -25,7 +25,31 @@ type Verified = { phone: string; proof: string } | null;
 type Errors = Partial<Record<keyof Applicant | "otp", string>>;
 
 const STEPS = ["Unit & plan", "Your details", "Review", "Payment"];
-const HOLD_SECONDS = 15 * 60;
+const HOLD_SECONDS = HOLD_MS / 1000;
+// The server holds the unit for this buyer while they book (see /api/holds). The deadline is kept in
+// this browser's clock: server time + the time left that the server reported.
+type Hold =
+  | { status: "pending" }
+  | { status: "held"; token: string; deadline: number }
+  | { status: "busy"; freeAt: number | null } // another buyer holds it
+  | { status: "gone" }; // sold, taken off sale, or the hold could not be made
+const holdKey = (unitId: string) => `parktown-hold:${unitId}`;
+const session = {
+  get: (k: string) => {
+    try {
+      return sessionStorage.getItem(k) ?? "";
+    } catch {
+      return "";
+    }
+  },
+  set: (k: string, v: string | null) => {
+    try {
+      if (v == null) sessionStorage.removeItem(k);
+      else sessionStorage.setItem(k, v);
+    } catch {}
+  },
+};
+const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 const ease = [0.22, 1, 0.36, 1] as const;
 
 const emptyApplicant: Applicant = {
@@ -60,12 +84,46 @@ export default function BookPage() {
   const [verified, setVerified] = useState<Verified>(null);
   const [team, setTeam] = useState<Team>({ rms: [], partners: [] });
   const [agreed, setAgreed] = useState(false);
-  const [left, setLeft] = useState(HOLD_SECONDS);
+  const [hold, setHold] = useState<Hold>({ status: "pending" });
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
+    const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  // Hold the unit for this buyer as soon as the page opens; a reload keeps the same hold.
+  const unitKey = unit?.id;
+  useEffect(() => {
+    if (!unitKey) return;
+    let alive = true;
+    post("/api/holds", { unitId: unitKey, token: session.get(holdKey(unitKey)) })
+      .then(({ ok, data }) => {
+        if (!alive) return;
+        const skew = Date.now() - Number(data.now ?? Date.now());
+        if (ok) {
+          session.set(holdKey(unitKey), data.token);
+          setHold({ status: "held", token: data.token, deadline: Number(data.until) + skew });
+        } else setHold(data.busyUntil ? { status: "busy", freeAt: Number(data.busyUntil) + skew } : { status: "gone" });
+      })
+      .catch(() => alive && setHold({ status: "gone" }));
+    return () => {
+      alive = false;
+    };
+  }, [unitKey]);
+
+  const left = hold.status === "held" ? Math.max(0, Math.ceil((hold.deadline - now) / 1000)) : HOLD_SECONDS;
+  // Leaving the booking puts the unit back on sale at once instead of after the hold runs out.
+  const releaseHold = () => {
+    if (hold.status !== "held" || !unit) return;
+    session.set(holdKey(unit.id), null);
+    fetch("/api/holds/release", {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ unitId: unit.id, token: hold.token }),
+    }).catch(() => {});
+  };
 
   // The relationship managers and channel partners the admin has listed.
   useEffect(() => {
@@ -77,10 +135,26 @@ export default function BookPage() {
 
   if (!ready) return <div className="min-h-[70vh]" />;
   if (!unit) return <Notice title="Unit not found" text="This unit number does not exist in the inventory." />;
-  if (unit.status !== "available" && !paid)
-    return <Notice title={`Unit ${unit.id} is not available`} text="It has been booked or taken off sale. Please choose another unit." />;
-  if (left === 0)
-    return <Notice title="Your session has expired" text={`Unit ${unit.id} was kept for 15 minutes. Select it again to restart the booking.`} />;
+  if (!paid) {
+    if (hold.status === "pending") return <div className="min-h-[70vh] grid place-items-center text-muted text-[14px]">Reserving unit {unit.id} for you…</div>;
+    if (hold.status === "busy")
+      return (
+        <Notice
+          title={`Someone is booking unit ${unit.id}`}
+          text={`Another buyer has started booking this unit, so it is on hold for them${hold.freeAt ? ` until about ${clock(hold.freeAt)}` : ""}. If they do not pay by then it goes back on sale. Please check again then, or choose another unit.`}
+        />
+      );
+    // Gone, or taken off sale by the admin while this buyer was on the page.
+    if (hold.status === "gone" || (unit.status !== "hold" && unit.status !== "available"))
+      return <Notice title={`Unit ${unit.id} is not available`} text="It has been sold or taken off sale. Please choose another unit." />;
+    if (left === 0)
+      return (
+        <Notice
+          title="Your time ran out"
+          text={`Unit ${unit.id} was kept for you for 15 minutes without payment, so it has gone back on sale. Select it again to restart the booking.`}
+        />
+      );
+  }
 
   const { plan, total, discount, payable } = netPayable(unit, planId);
 
@@ -123,12 +197,14 @@ export default function BookPage() {
         planId,
         method,
         otpProof: verified?.proof,
+        holdToken: hold.status === "held" ? hold.token : "",
         rmId: applicant.rmId || null,
         partnerId: applicant.via === "partner" ? applicant.partnerId : null,
       }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) return (data.error as string) || "The booking could not be saved.";
+    session.set(holdKey(unit.id), null);
     setPaid(true);
     router.push(`/booking/${data.booking.id}`);
     return null;
@@ -141,13 +217,13 @@ export default function BookPage() {
     <div className="bg-mist min-h-screen pb-20">
       <div className="bg-navy text-white">
         <div className="mx-auto max-w-[1180px] px-4 md:px-6 py-8">
-          <Link href="/inventory" className="inline-flex items-center gap-2 text-[12.5px] uppercase tracking-[0.1em] text-white/70 hover:text-white mb-4">
+          <Link href="/inventory" onClick={releaseHold} className="inline-flex items-center gap-2 text-[12.5px] uppercase tracking-[0.1em] text-white/70 hover:text-white mb-4">
             <ArrowLeft size={14} /> Back to inventory
           </Link>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <h1 className="text-[28px] md:text-[38px] uppercase">Book unit {unit.id}</h1>
             <span className={`flex items-center gap-2 text-[13px] px-3 py-1.5 rounded-full ${left < 120 ? "bg-[#b23b3b]" : "bg-white/10"}`}>
-              <Clock size={15} /> Complete within {mm}:{ss}
+              <Clock size={15} /> Held for you · {mm}:{ss}
             </span>
           </div>
 
@@ -198,7 +274,7 @@ export default function BookPage() {
 
           {step < 3 && (
             <div className="mt-8 pt-6 border-t border-line flex justify-between">
-              <button className="btn" onClick={() => (step === 0 ? router.push("/inventory") : setStep(step - 1))}>
+              <button className="btn" onClick={() => (step === 0 ? (releaseHold(), router.push("/inventory")) : setStep(step - 1))}>
                 <ArrowLeft size={16} /> Back
               </button>
               <button className="btn btn-solid" onClick={next} disabled={step === 2 && !agreed}>
@@ -622,7 +698,7 @@ function PaymentStep({ amount, payer, onPaid }: { amount: number; payer: string;
     setState("processing");
     setTimeout(async () => {
       if (fail) {
-        setError("The payment did not go through. No money was deducted, so you can try again.");
+        setError("The payment did not go through and no money was deducted. The unit is still held for you until the timer runs out, so you can try again.");
         return setState("failed");
       }
       const err = await onPaid(method);
