@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Box, Building2, List, Maximize2, Sparkles, X } from "lucide-react";
+import { ArrowRight, Box, Building2, ChevronUp, List, Maximize2, Sparkles, X } from "lucide-react";
 import { FLOORS, STATUS_META, STATUSES, TOWERS, costSheet, inr, inrShort, type Unit } from "@/lib/inventory";
 import { useInventory } from "@/lib/useInventory";
 import ModelViewerSlot, { openInViewer, type ViewerUnitInfo } from "@/components/ModelViewerSlot";
@@ -328,9 +328,37 @@ type PanelProps = {
   onClose: () => void;
 };
 
+// On a phone a picked flat first shows as a slim bar at the bottom, so the 3D view stays usable;
+// "Details" opens the full sheet. On a large screen the details sit beside the view as before.
 function UnitPanel({ unit, floorUnits, bookingAmount, viewer, onSelect, onClose }: PanelProps) {
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const expanded = !!unit && openFor === unit.id;
+  const collapseOrClose = () => (window.matchMedia("(min-width: 1024px)").matches ? onClose() : setOpenFor(null));
   return (
     <aside className="lg:sticky lg:top-[96px]">
+      {unit && !expanded ? (
+        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 flex items-center gap-2 rounded-t-[14px] bg-white px-4 py-3 shadow-[0_-10px_40px_rgba(13,31,63,0.25)]">
+          <button type="button" onClick={() => setOpenFor(unit.id)} className="min-w-0 flex-1 text-left">
+            <span className="flex items-center gap-2">
+              <span className="font-display text-[19px] text-navy">Unit {unit.id}</span>
+              <Chip unit={unit} />
+            </span>
+            <span className="block truncate text-[12.5px] text-muted">
+              <b className="font-semibold text-ink">{inrShort(costSheet(unit).total)}</b> · Floor {unit.floor} · {unit.type}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenFor(unit.id)}
+            className="flex shrink-0 items-center gap-1 rounded-full bg-navy px-4 py-2.5 text-[13px] font-semibold text-white"
+          >
+            Details <ChevronUp size={16} />
+          </button>
+          <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 p-1.5 text-muted">
+            <X size={18} />
+          </button>
+        </div>
+      ) : null}
       <AnimatePresence mode="wait">
         {unit ? (
           <motion.div
@@ -339,9 +367,9 @@ function UnitPanel({ unit, floorUnits, bookingAmount, viewer, onSelect, onClose 
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-x-0 bottom-0 z-30 max-h-[78vh] overflow-auto rounded-t-[14px] lg:static lg:max-h-none lg:rounded-[4px] bg-white shadow-[0_-10px_40px_rgba(13,31,63,0.25)] lg:shadow-card"
+            className={`${expanded ? "" : "hidden lg:block"} fixed inset-x-0 bottom-0 z-40 max-h-[78vh] overflow-auto rounded-t-[14px] lg:static lg:z-auto lg:max-h-none lg:rounded-[4px] bg-white shadow-[0_-10px_40px_rgba(13,31,63,0.25)] lg:shadow-card`}
           >
-            <UnitDetails unit={unit} floorUnits={floorUnits} bookingAmount={bookingAmount} viewer={viewer} onSelect={onSelect} onClose={onClose} />
+            <UnitDetails unit={unit} floorUnits={floorUnits} bookingAmount={bookingAmount} viewer={viewer} onSelect={(id) => (setOpenFor(id), onSelect(id))} onClose={collapseOrClose} />
           </motion.div>
         ) : (
           <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="hidden lg:block bg-white shadow-card rounded-[4px] p-8 text-center">
