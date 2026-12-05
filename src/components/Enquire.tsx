@@ -16,6 +16,8 @@ export default function Enquire() {
   const [error, setError] = useState("");
 
   if (pathname.startsWith("/admin")) return null;
+  // On a phone the floating button would sit on the booking form's own buttons, so it shows there only from md up.
+  const inBooking = pathname.startsWith("/book");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,7 +44,7 @@ export default function Enquire() {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="fixed right-0 top-1/2 z-30 -translate-y-1/2 bg-green text-white font-display uppercase text-[13px] tracking-[0.12em] px-2.5 py-4 rounded-l-[5px] shadow-lift hover:bg-green-dark transition-colors [writing-mode:vertical-rl] print:hidden"
+        className={`fixed bottom-4 right-4 z-30 ${inBooking ? "hidden md:block" : ""} rounded-full bg-green px-4 py-2.5 font-display text-[12px] uppercase tracking-[0.1em] text-white shadow-lift transition-colors hover:bg-green-dark print:hidden md:bottom-auto md:right-0 md:top-1/2 md:-translate-y-1/2 md:rounded-none md:rounded-l-[5px] md:px-2.5 md:py-4 md:text-[13px] md:tracking-[0.12em] md:[writing-mode:vertical-rl]`}
       >
         Enquire Now
       </button>

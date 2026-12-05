@@ -75,7 +75,7 @@ export default function InventoryPage() {
         <div className="mb-6 flex gap-3 items-start bg-navy-ink text-white rounded-[4px] px-5 py-4 text-[13.5px]">
           <Sparkles size={18} className="text-green shrink-0 mt-0.5" />
           <p>
-            <b className="font-semibold">Turn the project in 3D and pick your home.</b> Drag to rotate, hover any flat to see it, and click to
+            <b className="font-semibold">Turn the project in 3D and pick your home.</b> Drag to rotate, then tap (or click) any flat to
             open its price and booking. Green is available, yellow on hold, grey sold. The building and list views show the same homes.
           </p>
         </div>
