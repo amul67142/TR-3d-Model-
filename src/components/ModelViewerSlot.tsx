@@ -105,7 +105,7 @@ export default function ModelViewerSlot({ selectedId, statuses, onSelect, visibl
       className={
         expanded
           ? "fixed inset-0 z-[100] overflow-hidden bg-navy-ink"
-          : "relative h-[460px] md:h-[640px] overflow-hidden bg-navy-ink"
+          : "relative h-[70svh] min-h-[440px] md:h-[calc(100svh-150px)] md:min-h-[620px] md:max-h-[920px] overflow-hidden bg-navy-ink"
       }
     >
       {src ? (

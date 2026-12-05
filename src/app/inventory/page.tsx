@@ -52,7 +52,7 @@ export default function InventoryPage() {
   return (
     <div className="bg-mist min-h-screen">
       <div className="bg-navy text-white">
-        <div className="mx-auto max-w-[1280px] px-4 md:px-6 py-9 md:py-12">
+        <div className="mx-auto max-w-[1280px] 2xl:max-w-[1520px] px-4 md:px-6 py-9 md:py-12">
           <motion.p className="text-[12px] tracking-[0.3em] uppercase text-white/65 mb-2" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
             Trident Lake Park
           </motion.p>
@@ -71,7 +71,7 @@ export default function InventoryPage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-[1280px] px-4 md:px-6 py-6 md:py-8">
+      <div className="mx-auto max-w-[1280px] 2xl:max-w-[1520px] px-4 md:px-6 py-6 md:py-8">
         <div className="mb-6 flex gap-3 items-start bg-navy-ink text-white rounded-[4px] px-5 py-4 text-[13.5px]">
           <Sparkles size={18} className="text-green shrink-0 mt-0.5" />
           <p>
@@ -139,7 +139,7 @@ export default function InventoryPage() {
           </div>
         </div>
 
-        <div className="grid lg:grid-cols-[1fr_360px] gap-6 items-start">
+        <div className="grid lg:grid-cols-[1fr_340px] gap-6 items-start">
           <div className="bg-white shadow-card rounded-[4px] overflow-hidden min-h-[420px]">
             <AnimatePresence mode="wait">
               <motion.div key={view + tower} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
