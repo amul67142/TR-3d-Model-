@@ -120,6 +120,11 @@ async function migrate(d: Driver) {
     `CREATE TABLE IF NOT EXISTS otps (phone TEXT PRIMARY KEY, code_hash TEXT, expires ${big}, sent_at ${big}, attempts INTEGER)`,
   ];
   for (const t of tables) await d.run(t);
+  // Supabase also serves the public schema through its own web API. With row-level security on and no
+  // policies, that API sees nothing; this site's server connects as the owner and is not affected.
+  if (pg)
+    for (const t of ["units", "bookings", "leads", "settings", "rms", "partners", "otps"])
+      await d.run(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`);
 
   // Columns added after the first version: add them to an existing database.
   const added: [string, string][] = [
