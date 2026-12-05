@@ -1,26 +1,178 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Optima is Trident Realty's licensed brand face, copied from tridentrealty.co.in.
+   Belleza (Google) is the fallback if the files are removed. */
+@font-face {
+  font-family: "Optima";
+  src: url("/trident/fonts/OptimaRoman.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Optima";
+  src: url("/trident/fonts/OptimaMedium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Optima";
+  src: url("/trident/fonts/OptimaBold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Optima";
+  src: url("/trident/fonts/OptimaItalic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* Brand tokens extracted from tridentrealty.co.in */
+  --color-navy: #1b3765;
+  --color-navy-deep: #092d74;
+  --color-navy-ink: #0d1f3f;
+  --color-green: #169e49;
+  --color-green-dark: #117a39;
+  --color-ink: #333333;
+  --color-muted: #6c757d;
+  --color-line: #dee2e6;
+  --color-mist: #f5f6f8;
+  --color-gold: #b08d4f;
+
+  --font-display: "Optima", var(--font-belleza), "Segoe UI", sans-serif;
+  --font-sans: var(--font-open-sans), "Open Sans", sans-serif;
+
+  --shadow-card: 0 0 10px rgba(0, 0, 0, 0.12);
+  --shadow-lift: 0 18px 40px -18px rgba(13, 31, 63, 0.35);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 110px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #fff;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+::selection {
+  background: var(--color-green);
+  color: #fff;
+}
+
+/* Trident buttons: Optima caps, 5px radius, navy outline that fills on hover */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 22px;
+  border-radius: 5px;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--color-navy);
+  color: var(--color-navy);
+  background: transparent;
+  transition: background 0.25s, color 0.25s, border-color 0.25s, transform 0.25s;
+  cursor: pointer;
+}
+.btn:hover {
+  background: var(--color-navy);
+  color: #fff;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-solid {
+  background: var(--color-navy);
+  color: #fff;
+}
+.btn-solid:hover {
+  background: var(--color-green);
+  border-color: var(--color-green);
+}
+.btn-green {
+  background: var(--color-green);
+  border-color: var(--color-green);
+  color: #fff;
+}
+.btn-green:hover {
+  background: var(--color-green-dark);
+  border-color: var(--color-green-dark);
+}
+.btn-light {
+  border-color: rgba(255, 255, 255, 0.7);
+  color: #fff;
+}
+.btn-light:hover {
+  background: #fff;
+  color: var(--color-navy);
+}
+
+.field {
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  padding: 10px 12px;
+  font-size: 14px;
+  background: #fff;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.field:focus {
+  outline: none;
+  border-color: var(--color-navy);
+  box-shadow: 0 0 0 3px rgba(27, 55, 101, 0.12);
+}
+.label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  margin-bottom: 4px;
+}
+
+.pattern-bg {
+  background: #f4f5f7 url("/trident/ui/pattern.webp") center / 520px repeat;
+}
+
+@keyframes kenburns {
+  from {
+    transform: scale(1.02);
+  }
+  to {
+    transform: scale(1.14);
+  }
+}
+.kenburns {
+  animation: kenburns 22s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kenburns {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
 }

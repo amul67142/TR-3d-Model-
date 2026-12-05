@@ -1,0 +1,8 @@
+# Not uploaded to Vercel: the local database (buyers' details), backups, secrets and build output.
+data/
+backup-*/
+.claude/
+.env*
+node_modules/
+.next/
+tsconfig.tsbuildinfo
